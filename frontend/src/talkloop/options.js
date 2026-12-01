@@ -19,6 +19,7 @@ export const MODE_OPTIONS = [
   { value: "life", label: "Mein Leben — talk about my life" },
   { value: "story", label: "Erzähl mal — tell a story" },
   { value: "topic", label: "Discuss a topic" },
+  { value: "marathon", label: "Marathon — talk as long as I want, never run out of topics" },
   { value: "sentences", label: "Sentence drill — my learnt words" },
   { value: "scene", label: "Scene role-play" },
   { value: "interpret", label: "Dolmetscher — say it in German" },

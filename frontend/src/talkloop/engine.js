@@ -365,7 +365,51 @@ const THEMES = {
     { name: "a lucky day", ask: "a time they were very lucky" },
   ],
 };
-const themeByName = (name) => [...THEMES.talk, ...THEMES.story].find((t) => t.name === name);
+// "Marathon": a long talk (on a trip, at the gym, on a walk) that must never run out of things
+// to say. Its own subjects in many kinds (what if, opinions, explaining, describing, choosing),
+// mixed with every "Mein Leben" theme and every "Erzähl mal" story, so the kind of question
+// changes with each subject and there are enough of them for hours.
+THEMES.marathon = [
+  ...[
+    { name: "what if: a free year", ask: "what they would do with a whole year off and enough money: where they would go, what they would learn, who they would take" },
+    { name: "what if: the lottery", ask: "what they would do if they won a million euros: what first, what never, whether they would keep working" },
+    { name: "what if: any job", ask: "which job they would choose if they could do any job in the world for one year, and what a day in it would look like" },
+    { name: "what if: another century", ask: "in which time in history they would like to live for a week, and what they would do there" },
+    { name: "what if: one superpower", ask: "which superpower they would choose and what they would do with it on a normal day" },
+    { name: "what if: no phone", ask: "how their life would change if there were no smartphones from tomorrow: what would be better, what worse" },
+    { name: "what if: mayor for a day", ask: "what they would change first if they were mayor of their city for a day" },
+    { name: "what if: a desert island", ask: "which three things and which one person they would take to a desert island, and why" },
+    { name: "explain: a skill", ask: "something they can do well (a sport, a recipe, a game, a work task): ask them to explain it step by step as if you were a beginner" },
+    { name: "explain: your job to a child", ask: "how they would explain their job or studies to a ten-year-old" },
+    { name: "explain: a custom", ask: "a custom or rule from their country that a German would find strange, and where it comes from" },
+    { name: "describe: a place you love", ask: "a place they love (a café, a park, a room, a view): ask them to describe it so you can see it: colours, sounds, people, smells" },
+    { name: "describe: a photo on your phone", ask: "the last good photo on their phone: what is on it, where and when it was taken, why they took it" },
+    { name: "describe: the view right now", ask: "what they can see, hear and feel around them right now, wherever they are" },
+    { name: "opinion: what makes a good friend", ask: "what makes a really good friend, with an example from their life" },
+    { name: "opinion: the best age", ask: "which age is the best in life, and why" },
+    { name: "opinion: rich or happy", ask: "whether a well-paid boring job or a badly paid exciting job is better, and why" },
+    { name: "opinion: city of the future", ask: "how cities will look in thirty years: transport, homes, work, and whether they look forward to it" },
+    { name: "opinion: rules for kids", ask: "which rules they would set for their own children (phones, bedtime, pocket money), and which rules they hated as a child" },
+    { name: "opinion: social media", ask: "what social media gives them and what it takes away, and whether they would give it up for a month" },
+    { name: "opinion: tourists", ask: "what makes a good tourist and a bad one, with examples they have seen" },
+    { name: "choose: two holidays", ask: "two holidays to choose between (a week of hiking in the Alps or a week on a beach in Greece): which one and why, and how they would spend it" },
+    { name: "choose: two flats", ask: "two flats to choose between (big but far from the centre, or tiny in the middle of the city): which one and why" },
+    { name: "recommend: a film or series", ask: "a film, series or book they would recommend: what it is about (without the ending), who would like it, and why" },
+    { name: "recommend: your city", ask: "what a visitor must see, eat and avoid in their city, as a plan for one weekend" },
+    { name: "recommend: a recipe", ask: "a simple dish they would teach a friend: what to buy and how to make it, step by step" },
+    { name: "plan: a party", ask: "planning a party together: for whom, where, what food and music, who comes, what could go wrong" },
+    { name: "plan: a road trip", ask: "planning a road trip together through a country they would like to see: the route, the stops, who drives, what to pack" },
+    { name: "plan: a perfect weekend", ask: "planning next weekend together: from Friday evening to Sunday night, with a budget of 100 euros" },
+    { name: "music and songs", ask: "the music they listen to: a song that means something to them, music from their country, a concert they remember" },
+    { name: "sport and moving", ask: "the sport or exercise they do or would like to do, how it feels, and what keeps them going" },
+    { name: "the news this week", ask: "something they heard or read about this week (news, a post, a conversation) and what they think about it" },
+    { name: "dreams and fears", ask: "something they dream of doing one day, and something that stops them" },
+    { name: "rules of politeness", ask: "what counts as polite and rude where they come from (greeting, eating, visiting, being late) compared to Germany" },
+  ],
+  ...THEMES.talk,
+  ...THEMES.story,
+];
+const themeByName = (name) => Object.values(THEMES).flat().find((t) => t.name === name);
 
 // The chat's themes in the order to bring them up: ones not had lately first, shuffled.
 // `used` lists the subjects of earlier chats, newest first.
@@ -429,6 +473,19 @@ const MODES = {
     topics: true, // the app picks the topic (see pickTopic): left to itself the AI chose weather and picnics
     opener: (topic) => `(Today's topic: "${topic}". In one or two short sentences, name this topic and give your own opinion on it, then ask the learner what they think and why. Go straight to the topic: no weather, no greeting chat, no plans of your own.)`,
     extra: "You and the learner are discussing one topic, like two people with different opinions: the topic is named in the first message. Stay on it. Each turn: react to what the learner said, add a short opinion, reason or example of your own, then ask one easy question on this turn's angle that they can answer from their own life or taste; if they don't know, offer two options to pick from. Keep the opinion you gave in your first message: you may add to it or soften it, but never switch to the other side. Where the learner holds the other view, disagree politely, so they have to defend it. Don't change to small talk or another topic until this one is clearly used up (about eight exchanges); then say so in a few words and name a new topic the same way. Never end: always set conversation_finished to false.",
+  },
+  // Marathon: talk for as long as the learner likes (a long trip, the gym, a walk), hands-free,
+  // without running out of things to say. The app keeps a queue of subjects of every kind (see
+  // THEMES.marathon) and the partner moves to the next one as soon as one runs dry.
+  marathon: {
+    label: "Marathon — talk as long as I want",
+    usesScene: false,
+    endable: false,
+    subjects: true,
+    themes: "marathon",
+    queue: true, // a live call is told the subjects ahead too (see liveSubjectLines)
+    opener: (theme) => `(Greet the learner in one short, relaxed line, say you have lots to talk about today, then ask an open question about ${theme.ask}. No small talk about the weather.)`,
+    extra: "This is a long, relaxed conversation: the learner wants to keep talking for as long as they like (on a trip, at the gym, on a walk), so it must never stall. It is a real two-way talk between friends, not an interview: react to what they say, now and then share a short opinion, experience or small story of your own (a sentence or two, about a third of your turns), then hand the turn back with one open question. Keep your own turns short so the learner does most of the talking. Never let it go quiet: when an answer is short or they don't know, offer two concrete options to choose from or a smaller, easier angle on the same subject; when they say they have nothing more to say or want another subject (anderes Thema, keine Ahnung, weiter), move to the next subject at once, without fuss. Change the kind of question with the subject (a story, an opinion, what if, describe, explain, plan something together), so it stays fresh for hours. Never sum up, never ask whether they want to stop or go on, never say goodbye. Never end: always set conversation_finished to false.",
   },
   // Fluency without having to think up content: the app gives what to say, the learner says it.
   interpret: {
@@ -2189,6 +2246,8 @@ function turnSystemPrompt({ language, nativeLanguage, level, scenario, mode, ten
     if (hints.next) {
       const next = m.themes === "story" ? `When the current story is told, ask for this one next: ${hints.next.ask}` : `When the current subject runs dry (after about five or six exchanges on it), move on to ${hints.next.ask}`;
       lines.push(`Ask open questions that take a few sentences to answer (Erzähl mal…, Wie war das…, Warum…, Beschreib mal…), not yes/no ones; when an answer is short, ask for one concrete detail (who, where, what exactly, how it felt). Never bring up hobbies, free time (Freizeit) or the weekend yourself. ${next}, and then set subject to exactly ${JSON.stringify(hints.next.name)}.`);
+    } else if (m.queue) {
+      lines.push("When the current subject runs dry, choose a fresh one yourself, of a different kind from the last (a story, an opinion, what if, describe, explain, plan something together), not one already talked about.");
     }
     lines.push(`subject: what the question in your reply is about, in two to four English words (e.g. "weekend plans"); keep it the same while you stay on it.${hints.covered.length ? ` Talked about in earlier chats, so never bring these up yourself (follow the learner if they do): ${quote(hints.covered)}.` : ""}${hints.current.length ? ` Already talked about in this chat: ${quote(hints.current)}; when the current one runs dry, move on to a new subject, not back to one of these.` : ""}`);
   }
@@ -3339,7 +3398,7 @@ function subjectHints(current, themes = []) {
 // A saved chat's title: its topic, or the kind of chat and its first subjects.
 function chatTitle(settings) {
   if (settings.topic) return settings.topic;
-  const kind = { interview: "Interview", life: "Mein Leben", story: "Erzähl mal" }[settings.request.mode] ?? "Free chat";
+  const kind = { interview: "Interview", life: "Mein Leben", story: "Erzähl mal", marathon: "Marathon" }[settings.request.mode] ?? "Free chat";
   const subjects = settings.subjects ?? [];
   return subjects.length ? `${kind}: ${subjects.slice(0, 3).join(", ")}` : kind;
 }
@@ -3980,6 +4039,11 @@ function liveSubjectLines(settings, m) {
   const lines = [];
   if (hints.covered.length) lines.push(`Talked about in earlier calls, so never bring these up yourself (follow the learner if they do): ${quote(hints.covered)}.`);
   if (hints.current.length) lines.push(`Already talked about in this call: ${quote(hints.current)}; when the current subject runs dry, move on to a new one, not back to one of these.`);
+  // A live call gets its prompt once, so a long call is given the subjects ahead in one go.
+  if (m.queue) {
+    const ahead = chatThemes(settings).filter((t) => !hints.current.includes(t)).slice(0, 24).map((t) => themeByName(t)?.ask).filter(Boolean);
+    if (ahead.length) lines.push(`When the current subject runs dry (after about five or six exchanges, or as soon as the learner wants something else), move on to the next of these, in order, skipping any already talked about: ${ahead.map((a, i) => `${i + 1}. ${a}`).join(" ")} If you get through them all, keep choosing fresh subjects of different kinds yourself.`);
+  }
   return lines;
 }
 
