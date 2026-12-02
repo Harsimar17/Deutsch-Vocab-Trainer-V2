@@ -1,4 +1,5 @@
 // Talkloop client: speech in, AI character turn out, spoken back with word highlighting.
+import { isVoiced, ONSET_WINDOW, speechStarted } from "./voiceDetect.js";
 import { hasPiperVoice, piperLoaded, piperReady, loadPiperVoice, piperSpeak, MOODS } from "@static/talkloop/piper.js";
 import { ui, addMessage, updateMessage, clearTranscript, WordTrack, NO_WORDS, refs } from "./ui.js";
 import { LANGUAGES, SCENE_OPTIONS, PROVIDERS } from "./options.js";
@@ -4255,6 +4256,7 @@ function liveMicSamples(samples, rate) {
     live.talking = false;
     liveSend({ realtimeInput: { audioStreamEnd: true } });
   }
+  if (live?.muted) { live.onset = []; live.preroll = []; } // nothing from before the mute goes out later
   if (!live || live.muted || !live.ready) return;
   const step = rate / LIVE_IN_RATE;
   let pos = live.micPos;
@@ -4271,13 +4273,15 @@ function liveMicSamples(samples, rate) {
 
 // Only speech goes to Gemini: the Live API bills every second of audio it is sent, silence
 // included, so while the learner says nothing (thinking, working, listening) nothing is sent.
-// A chunk counts as speech when it is clearly louder than the room's noise floor. The 300 ms
-// before it go too (so the first sound isn't cut off), and 1.2 s after it (so Gemini hears the
-// pause and answers); then audioStreamEnd tells Gemini the stream has stopped.
-const LIVE_PREROLL = 3; // chunks (100 ms each) sent from just before speech starts
-const LIVE_HANGOVER = 15; // chunks still sent after the last loud one (a short thinking pause)
-const LIVE_MIN_LEVEL = 0.006;
-const LIVE_BARGE_IN_LEVEL = 0.04; // the same, while Gemini is speaking // RMS (0–1) below which nothing counts as speech, however quiet the room
+// A chunk counts as speech when it is clearly louder than the room's noise floor and has a
+// voice's pitch; speech starts with two of those close together, so a knock or a rustle doesn't
+// reach Gemini (it would "hear" words in it, in any language). The chunks before go too (so
+// the first sound isn't cut off), and 1.5 s after it (so Gemini hears the pause and answers);
+// then audioStreamEnd tells Gemini the stream has stopped.
+const LIVE_PREROLL = 3 + ONSET_WINDOW; // chunks (100 ms each) kept from before speech is certain
+const LIVE_HANGOVER = 15; // chunks still sent after the last voiced one (a short thinking pause)
+const LIVE_MIN_LEVEL = 0.006; // RMS (0–1) below which nothing counts as speech, however quiet the room
+const LIVE_BARGE_IN_LEVEL = 0.04; // the same, while Gemini is speaking
 
 function liveGate(chunk) {
   let sum = 0;
@@ -4295,7 +4299,10 @@ function liveGate(chunk) {
   // While Gemini speaks, only a clearly raised voice counts (the learner cutting in), not the
   // remains of Gemini's own voice in the mic.
   const level = live.speaking ? LIVE_BARGE_IN_LEVEL : LIVE_MIN_LEVEL;
-  if (rms > Math.max(level, (live.floor ?? 0) * 2.5)) {
+  const voiced = rms > Math.max(level, (live.floor ?? 0) * 2.5) && isVoiced(chunk);
+  live.onset.push(voiced ? rms : 0);
+  if (live.onset.length > ONSET_WINDOW) live.onset.shift();
+  if (live.talking ? voiced : speechStarted(live.onset)) {
     live.activeAt = Date.now(); // the learner is talking (the Büro doesn't wait for Gemini's transcript)
     if (!live.talking) {
       live.talking = true;
@@ -4309,6 +4316,7 @@ function liveGate(chunk) {
     send(chunk);
     if (++live.quiet >= LIVE_HANGOVER) {
       live.talking = false;
+      live.onset = [];
       officeSceneUpdate();
       liveSend({ realtimeInput: { audioStreamEnd: true } });
     }
@@ -4370,11 +4378,21 @@ function liveStopVoice() {
   updateCallState();
 }
 
+// Background noise that still got to Gemini: not the learner, and not something to ask about.
+const liveNoiseLine = ({ language, nativeLanguage }) =>
+  `The learner only ever speaks ${language} or ${nativeLanguage}. Their mic also picks up background sounds (movement, a chair, a cough, breathing): that is not speech. Never ask what they meant, say you didn't understand, or switch language because of it; just carry on with a very short "Mhm" or repeat your last question. Ask them to repeat only when they clearly said real words you couldn't make out.`;
+// Noise comes back transcribed as "<noise>", or as a bit of Spanish ("¿Qué?") in a call that has none.
+function heardNoise(said, { language, nativeLanguage }) {
+  if (!/[\p{L}\p{N}]/u.test(said.replace(/<[^>]*>/g, ""))) return true;
+  return /[¿¡]/.test(said) && said.length < 30 && !/spanish|español|spanisch/i.test(`${language} ${nativeLanguage}`);
+}
+
 // What the learner said, as Gemini heard it: shown, saved and checked once their turn is over.
 function liveFlushLearner() {
   const said = live?.heard.trim();
   if (!said) return;
   live.heard = "";
+  if (heardNoise(said, state.settings.request)) { debugLog(`live: noise heard as "${said}"`); return; }
   live.lastSaid = said;
   live.turnOpen = true; // Gemini is answering it (this runs on its first words)
   setStatus("");
@@ -4625,7 +4643,7 @@ async function startLive() {
   // handle is cleared when a colleague comes over, and earlier visits are in its memory.
   const handle = callLog.length ? liveHandle() : null;
   const recap = handle ? [] : callLog.slice(office ? state.settings.visitLogStart ?? 0 : 0).slice(-LIVE_RECAP).map((e) => ("you" in e ? `Learner: ${e.you}` : `You: ${e.reply}`));
-  live = { ws: null, stream: null, tap: null, ready: false, muted: false, heard: "", reply: "", replyId: null, lastReply: "", sources: new Set(), playHead: 0, speaking: false, recap, resumed: Boolean(handle), goingAway: false, micBuf: new Int16Array(LIVE_CHUNK), micLen: 0, micPos: 0, ending: false, floor: null, talking: false, quiet: 0, preroll: [], micSent: 0, micTotal: 0 };
+  live = { ws: null, stream: null, tap: null, ready: false, muted: false, heard: "", reply: "", replyId: null, lastReply: "", sources: new Set(), playHead: 0, speaking: false, recap, resumed: Boolean(handle), goingAway: false, micBuf: new Int16Array(LIVE_CHUNK), micLen: 0, micPos: 0, ending: false, floor: null, talking: false, quiet: 0, preroll: [], onset: [], micSent: 0, micTotal: 0 };
   setMic(true);
   setStatus(handle ? "Reconnecting the live call…" : "Connecting the live call…");
   try {
@@ -4652,9 +4670,11 @@ async function startLive() {
       setup: {
         model,
         generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: office ? state.settings.colleague?.voice ?? "Puck" : geminiVoiceChoice() || (MODES[state.settings.request.mode]?.assess ? "Kore" : "Puck") } } } },
-        systemInstruction: { parts: [{ text: office ? officeSystemPrompt(state.settings, recap) : liveSystemPrompt(state.settings, recap) }] },
+        systemInstruction: { parts: [{ text: `${office ? officeSystemPrompt(state.settings, recap) : liveSystemPrompt(state.settings, recap)}\n${liveNoiseLine(state.settings.request)}` }] },
         ...(office ? { tools: OFFICE_TOOLS } : MODES[state.settings.request.mode]?.assess ? { tools: ASSESS_TOOLS } : {}),
         inputAudioTranscription: {},
+        // Background sounds are not the learner starting to speak.
+        realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: "START_SENSITIVITY_LOW" } },
         outputAudioTranscription: {},
         // Handles to carry the call on after a dropped connection, and no 15-minute limit on a call.
         sessionResumption: handle ? { handle } : {},
