@@ -49,7 +49,7 @@ class AuthControllerTest {
                 .thenReturn(new FirebaseAuthClient.FirebaseSession("uid-anna", "anna@example.de", "id", "refresh", 3600));
         String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(LOGIN))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.expiresIn").value(86400))
+                .andExpect(jsonPath("$.expiresIn").value(1209600))
                 .andExpect(jsonPath("$.user.uid").value("uid-anna"))
                 .andReturn().getResponse().getContentAsString();
         String token = (String) JsonMapper.builder().build().readValue(body, java.util.Map.class).get("token");

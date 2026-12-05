@@ -153,7 +153,7 @@ class EndToEndTest {
                 props.vocab(), props.github(), new AppProperties.Auth(a.jwtSecret(), Duration.ZERO)), json);
         String expired = expiring.issue("uid1", ANNA, "rt-whatever");
         assertEquals(401, status(get("/api/summary"), expired, null));
-        assertEquals(Duration.ofHours(24), a.sessionIdleTimeout());
+        assertEquals(Duration.ofDays(14), a.sessionIdleTimeout());
     }
 
     @Test
