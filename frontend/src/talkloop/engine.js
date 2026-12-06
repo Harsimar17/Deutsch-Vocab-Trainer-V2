@@ -4091,7 +4091,6 @@ function noteLiveSubjects() {
         subjects.forEach(noteSubject);
         saveCall();
         prepareTopicWords();
-        noteDoneSubjects();
         return;
       }
       // The call has ended meanwhile: its saved chat gets them.
@@ -4106,18 +4105,6 @@ function noteLiveSubjects() {
       queueChatUpload(id);
     })
     .catch((error) => debugLog(`live call: no subjects (${error.message})`));
-}
-
-// A long live call loses its start (contextWindowCompression slides the window), and with it
-// which subjects it has had, so the partner brought finished ones up again. The subjects done
-// in this call (all but the latest, which is the one it is on) go to Gemini as a silent note
-// after its turn, like the word list: it is told only not to go back to them, nothing about
-// when to change subject.
-function noteDoneSubjects() {
-  if (!live) return;
-  const done = (state.settings.subjects ?? []).slice(0, -1);
-  if (!done.length) return;
-  live.subjectsNote = `(Coach, not the learner: subjects already talked about earlier in this call, nothing to say about it now: ${done.map((s) => JSON.stringify(s)).join(", ")}. Never bring one of these up again yourself; if the learner goes back to one, follow them.)`;
 }
 
 // The partner's instructions for a spoken call: as turnSystemPrompt, without its JSON fields.
@@ -4544,11 +4531,6 @@ function liveMessage(msg) {
     if (live.grammarNote && live.grammarNote !== live.grammarSent) {
       liveSend({ clientContent: { turns: [{ role: "user", parts: [{ text: live.grammarNote }] }], turnComplete: false } });
       live.grammarSent = live.grammarNote;
-    }
-    // The subjects this call is done with (see noteDoneSubjects), sent again whenever the list grows.
-    if (live.subjectsNote && live.subjectsNote !== live.subjectsSent) {
-      liveSend({ clientContent: { turns: [{ role: "user", parts: [{ text: live.subjectsNote }] }], turnComplete: false } });
-      live.subjectsSent = live.subjectsNote;
     }
     // The level test: how many answers so far, so the examiner knows when she may decide.
     const count = MODES[state.settings.request.mode]?.assess ? assessCountNote() : null;
