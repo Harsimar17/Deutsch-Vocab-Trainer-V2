@@ -4045,9 +4045,6 @@ function liveSubjectLines(settings, m) {
     const ahead = chatThemes(settings).filter((t) => !hints.current.includes(t)).slice(0, 24).map((t) => themeByName(t)?.ask).filter(Boolean);
     if (ahead.length) lines.push(`When the current subject runs dry (after about five or six exchanges, or as soon as the learner wants something else), move on to the next of these, in order, skipping any already talked about: ${ahead.map((a, i) => `${i + 1}. ${a}`).join(" ")} If you get through them all, keep choosing fresh subjects of different kinds yourself.`);
   }
-  // Without this a live call kept asking the same questions again. It must not push the
-  // partner to change subject: telling it to "move on" made it jump subjects every few turns.
-  lines.push("Never ask a question you have already asked in this call, in the same or other words, and never ask about something the learner has already told you. Stay on the current subject and ask about a new detail of it instead (who, where, when, why, how it felt, what happened next).");
   return lines;
 }
 
