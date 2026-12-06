@@ -4040,11 +4040,14 @@ function liveSubjectLines(settings, m) {
   const lines = [];
   if (hints.covered.length) lines.push(`Talked about in earlier calls, so never bring these up yourself (follow the learner if they do): ${quote(hints.covered)}.`);
   if (hints.current.length) lines.push(`Already talked about in this call: ${quote(hints.current)}; when the current subject runs dry, move on to a new one, not back to one of these.`);
-  // A live call gets its prompt once, so a long call is given the subjects ahead in one go.
-  if (m.queue) {
+  // A live call gets its prompt once, so it is given the subjects ahead in one go: without them
+  // a "Mein Leben" or "Erzähl mal" call only knew its first theme and kept circling back to it.
+  if (m.themes) {
     const ahead = chatThemes(settings).filter((t) => !hints.current.includes(t)).slice(0, 24).map((t) => themeByName(t)?.ask).filter(Boolean);
-    if (ahead.length) lines.push(`When the current subject runs dry (after about five or six exchanges, or as soon as the learner wants something else), move on to the next of these, in order, skipping any already talked about: ${ahead.map((a, i) => `${i + 1}. ${a}`).join(" ")} If you get through them all, keep choosing fresh subjects of different kinds yourself.`);
+    const dry = m.themes === "story" ? "When the current story is told (about six exchanges)" : "When the current subject runs dry (after about five or six exchanges, or as soon as the learner wants something else)";
+    if (ahead.length) lines.push(`${dry}, move on by yourself to the next of these, in order, skipping any already talked about: ${ahead.map((a, i) => `${i + 1}. ${a}`).join(" ")} If you get through them all, keep choosing fresh subjects of different kinds yourself.`);
   }
+  if (m.subjects) lines.push("Never ask a question you have already asked in this call, in the same or other words, and never ask again about something the learner has already told you: build on their answer with something new, or move on to the next subject yourself. Decide the next subject on your own; never ask the learner what they want to talk about.");
   return lines;
 }
 
