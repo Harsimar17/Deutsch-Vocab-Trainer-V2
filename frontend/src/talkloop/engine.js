@@ -343,6 +343,20 @@ const THEMES = {
     { name: "a person you admire", ask: "a person they admire, from their life or not: who it is and why" },
     { name: "life in germany", ask: "what surprises them about Germany or German people, what they like and what they find strange" },
     { name: "your daily routine", ask: "a normal workday for them, step by step, and how a good day differs from a bad one" },
+    { name: "your neighbourhood", ask: "the street and area where they live: the shops, the people they see every day, what is noisy or quiet, what is missing" },
+    { name: "your first job", ask: "their first job or first work experience: how they got it, what they did, what they learnt and what was hard" },
+    { name: "your school days", ask: "their school: the building, a teacher they remember, their best and worst subjects, what they did in the breaks" },
+    { name: "your weekday evenings", ask: "what they do on a normal evening after work or study: cooking, calls, screens, people, when they go to bed" },
+    { name: "clothes and style", ask: "what they like to wear for work and at home, where they buy clothes, a piece they love and one they regret buying" },
+    { name: "your languages", ask: "the languages they speak: which they grew up with, when they use which one, and what is different about speaking each" },
+    { name: "your colleagues", ask: "the people they work or study with: who they get on with, how they talk to each other, a typical situation in the office or class" },
+    { name: "bureaucracy and paperwork", ask: "dealing with offices, forms and appointments (in Germany or at home): what they had to do, what went wrong, what they learnt" },
+    { name: "your phone contacts", ask: "the people they talk to most on the phone or in messages: who they are, how often, what they talk about" },
+    { name: "things you collect or keep", ask: "something they keep or collect (photos, books, gifts, souvenirs): what it is, where it came from, why it matters to them" },
+    { name: "your favourite season", ask: "their favourite time of the year: what they do then, what it smells and tastes like, a memory of it" },
+    { name: "a skill you are learning", ask: "something they are learning or want to learn besides German (cooking, a sport, an instrument, a work skill): how it is going and what is hard" },
+    { name: "pets and animals", ask: "animals in their life: a pet they have or had, animals where they grew up, whether they would like a pet and which" },
+    { name: "your mornings", ask: "how their mornings go: when they get up, breakfast, getting ready, what makes a morning good or bad" },
   ],
   // "Erzähl mal": real stories from the learner's life, told in the past.
   story: [
@@ -3379,13 +3393,25 @@ function rememberTopic(topic) {
 function noteSubject(subject) {
   const subjects = (state.settings.subjects ??= []);
   if (subject && !subjects.includes(subject)) subjects.push(subject);
+  markThemesUsed([subject]);
+}
+
+// The themes had, newest first, on their own: in the subjects list they got lost among the
+// partner's own subjects (and pushed out by them), so which theme was had longest ago went
+// wrong and a theme from the last chat or two came back.
+const THEMES_USED_KEY = "used_themes";
+function markThemesUsed(names) {
+  const themes = names.filter((n) => n && themeByName(n));
+  if (themes.length) store.set(THEMES_USED_KEY, [...new Set([...[...themes].reverse(), ...store.get(THEMES_USED_KEY, [])])].slice(0, 200));
 }
 
 // The chat's themes in order (see pickThemes), picked when it starts; a chat saved before
-// themes existed gets them on its next turn.
+// themes existed gets them on its next turn. Themes had before this list existed are known
+// from the subjects.
 function chatThemes(settings) {
   const mode = MODES[settings.request.mode];
-  return (settings.themes ??= pickThemes(THEMES[mode?.themes] ?? THEMES.talk, store.get(SUBJECTS_KEY, [])));
+  const used = [...new Set([...store.get(THEMES_USED_KEY, []), ...store.get(SUBJECTS_KEY, [])])];
+  return (settings.themes ??= pickThemes(THEMES[mode?.themes] ?? THEMES.talk, used));
 }
 
 // The free chat's, interview's, "Mein Leben" or story chat's subjects: earlier chats' to leave alone, this
@@ -4040,10 +4066,14 @@ function liveSubjectLines(settings, m) {
   const lines = [];
   if (hints.covered.length) lines.push(`Talked about in earlier calls, so never bring these up yourself (follow the learner if they do): ${quote(hints.covered)}.`);
   if (hints.current.length) lines.push(`Already talked about in this call: ${quote(hints.current)}; when the current subject runs dry, move on to a new one, not back to one of these.`);
-  // A live call gets its prompt once, so a long call is given the subjects ahead in one go.
-  if (m.queue) {
+  // A live call gets its prompt once, so it is given the subjects ahead in one go: the app's
+  // themes, those not had in earlier calls first. Without them a "Mein Leben" call fell back
+  // on the same few subjects (home town, family, work) every time.
+  if (m.themes) {
     const ahead = chatThemes(settings).filter((t) => !hints.current.includes(t)).slice(0, 24).map((t) => themeByName(t)?.ask).filter(Boolean);
-    if (ahead.length) lines.push(`When the current subject runs dry (after about five or six exchanges, or as soon as the learner wants something else), move on to the next of these, in order, skipping any already talked about: ${ahead.map((a, i) => `${i + 1}. ${a}`).join(" ")} If you get through them all, keep choosing fresh subjects of different kinds yourself.`);
+    const when = m.themes === "story" ? "When the current story is told, ask for the next of these" : "When the current subject runs dry (after about five or six exchanges, or as soon as the learner wants something else), move on to the next of these";
+    const after = m.queue ? "keep choosing fresh subjects of different kinds yourself" : "choose fresh subjects yourself, never one talked about before";
+    if (ahead.length) lines.push(`${when}, in order, skipping any already talked about: ${ahead.map((a, i) => `${i + 1}. ${a}`).join(" ")} If you get through them all, ${after}.`);
   }
   return lines;
 }
@@ -4059,11 +4089,15 @@ const LIVE_SUBJECTS_SCHEMA = {
   required: ["subjects"],
 };
 
-async function liveSubjectsFrom(conversation, known) {
+// `themes` are the mode's theme names ("Mein Leben", "Erzähl mal", Marathon): a subject that is
+// one of them is named exactly so, so the theme counts as had and the next calls pick others
+// (pickThemes knows a theme only by its name: "hometown" left "your hometown" looking fresh).
+async function liveSubjectsFrom(conversation, known, themes = []) {
+  const quote = (list) => list.map((s) => JSON.stringify(s)).join(", ");
   const raw = await aiJson({
-    systemInstruction: `Name the subjects talked about in this part of a language-practice conversation, in the order they came up: each in two to four English words (e.g. "weekend plans", "his new job"), at most five, only real subjects (no greetings or small talk). Where one is the same as a subject already known, write it exactly as known.`,
+    systemInstruction: `Name the subjects talked about in this part of a language-practice conversation, in the order they came up: each in two to four English words (e.g. "weekend plans", "his new job"), at most five, only real subjects (no greetings or small talk). Where one is the same as a subject already known, or is one of the listed themes, write it exactly as written there.`,
     schema: LIVE_SUBJECTS_SCHEMA,
-    contents: [{ role: "user", parts: [{ text: `${known.length ? `Subjects already known: ${known.map((s) => JSON.stringify(s)).join(", ")}\n` : ""}Conversation:\n${conversation}` }] }],
+    contents: [{ role: "user", parts: [{ text: `${known.length ? `Subjects already known: ${quote(known)}\n` : ""}${themes.length ? `Themes: ${quote(themes)}\n` : ""}Conversation:\n${conversation}` }] }],
     temperature: 0.2,
   });
   return [...new Set((Array.isArray(raw?.subjects) ? raw.subjects : []).map((s) => String(s).trim().toLowerCase().slice(0, 60)).filter(Boolean))].slice(0, 5);
@@ -4075,7 +4109,8 @@ function noteLiveSubjects() {
   if (!settings?.live || !id || !MODES[settings.request.mode]?.subjects || MODES[settings.request.mode]?.office) return;
   if (callLog.filter((e) => "you" in e).length < 2) return; // too short to have a subject
   const conversation = recentConversation(14);
-  liveSubjectsFrom(conversation, settings.subjects ?? [])
+  const themeKind = MODES[settings.request.mode]?.themes;
+  liveSubjectsFrom(conversation, settings.subjects ?? [], themeKind ? (THEMES[themeKind] ?? []).map((t) => t.name) : [])
     .then((subjects) => {
       if (!subjects.length) return;
       if (state.settings === settings) { // still in the call
@@ -4090,6 +4125,7 @@ function noteLiveSubjects() {
       if (!chat?.settings) return;
       const current = (chat.settings.subjects ??= []);
       for (const s of subjects) if (!current.includes(s)) current.push(s);
+      markThemesUsed(subjects);
       chat.topic = chatTitle(chat.settings);
       store.set(CHATS_KEY, chats);
       store.set(SUBJECTS_KEY, [...new Set([...[...subjects].reverse(), ...store.get(SUBJECTS_KEY, [])])].slice(0, 300));
@@ -5638,7 +5674,13 @@ async function startConversation() {
   // Free chats and interviews are kept too, with the subjects they cover.
   if (MODES[mode]?.subjects) state.settings.subjects = [];
   // The chat opens on its first theme, which counts as its first subject.
-  if (MODES[mode]?.themes) state.settings.subjects.push(chatThemes(state.settings)[0]);
+  // It is also marked as had at once, so the next chat opens on another theme even if this
+  // one is left before anything is saved.
+  if (MODES[mode]?.themes) {
+    const opening = chatThemes(state.settings)[0];
+    state.settings.subjects.push(opening);
+    markThemesUsed([opening]);
+  }
   if (MODES[mode]?.topics || MODES[mode]?.subjects) {
     chatId = String(Date.now()); // a new chat; it is saved with the first message
     chatStarted = Date.now();
