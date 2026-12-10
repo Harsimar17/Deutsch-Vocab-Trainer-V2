@@ -468,9 +468,10 @@ const MODES = {
     usesScene: false,
     endable: false,
     subjects: true,
-    themes: "talk", // starts on a theme the app picks, and moves on to the next one (see pickThemes)
+    themes: "talk", // starts on a theme the app picks, one not had in earlier calls (see pickThemes)
+    oneTheme: true, // and stays on it for the whole call: each call is about its own theme
     opener: (theme) => `(Greet the learner in one short line, then ask an open question about ${theme.ask}. No small talk about the weather, free time or the weekend.)`,
-    extra: "Get the learner talking about their own life, like a curious friend. Ask one question at a time, react to the answer, then dig deeper with a natural follow-up before moving on; now and then add a short line about yourself. Never end: always set conversation_finished to false.",
+    extra: "Get the learner talking about their own life, like a curious friend. Ask one question at a time, react to the answer, then dig deeper with a natural follow-up; now and then add a short line about yourself. Never end: always set conversation_finished to false.",
   },
   story: {
     label: "Erzähl mal — tell a story",
@@ -2256,7 +2257,9 @@ function turnSystemPrompt({ language, nativeLanguage, level, scenario, mode, ten
     const judge = hints?.target ? ` Their task was: ${JSON.stringify(hints.target)}; coach judges whether their message joins those two sentences into one correct sentence with that connector: the connector used, the verb in the right place in each half, nothing changed in meaning. Either order of the halves is right where the connector allows it. A wrong or missing connector or word order gets a coach.correction with the right joined sentence (verb position goes in mistakes as verb_position).` : "";
     lines.push(`${connectorsLine(hints?.pool ?? [])} situation: the next task, written exactly as: Verbinde mit „<connector>“: <sentence one> + <sentence two>. situation holds that whole task and nothing else, never a topic word. Two short everyday ${language} sentences at their level that make sense joined with it, about something new each time; also after a wrong try give a new one.${connectorTasksLine()}${judge} reply: one short ${language} reaction to their try (praise, or the rule in a few words); never write the joined sentence of the new task. Every reply gives a new task, without exception: the drill goes on, task after task, until the learner ends the call; never ask whether they want to go on, never sum up or say goodbye. ${hints?.pool?.length === 1 ? `Every task uses „${hints.pool[0].name}“ and nothing else, with new sentences each time.` : "When every connector has had a task, start again from the first with new sentences."}`);
   }
-  if (m.subjects && hints) {
+  if (m.subjects && hints && m.oneTheme) {
+    lines.push(...oneThemeLines(hints.current[0], hints, "chat"));
+  } else if (m.subjects && hints) {
     const quote = (list) => list.map((s) => JSON.stringify(s)).join(", ");
     if (hints.next) {
       const next = m.themes === "story" ? `When the current story is told, ask for this one next: ${hints.next.ask}` : `When the current subject runs dry (after about five or six exchanges on it), move on to ${hints.next.ask}`;
@@ -4059,9 +4062,24 @@ function sceneVariety(scenario) {
   return line ? [`${line} Make this call go differently: another request, item, detail or small problem, and open with other words.`] : [];
 }
 
+// "Mein Leben": the whole chat or call is about the one theme it opened on, so no two calls
+// are alike. Moving on to the next theme when a subject ran dry made every call wander through
+// the same themes. The partner digs into other sides of the theme instead.
+function oneThemeLines(name, hints, kind) {
+  const theme = themeByName(name);
+  const quote = (list) => list.map((s) => JSON.stringify(s)).join(", ");
+  const lines = [
+    `This whole ${kind} is about one theme: ${theme?.ask ?? name}. Stay on it from start to end and never move on to another theme yourself. When one side of it runs dry, ask about another side of the same theme: the people in it, a place, a concrete memory, how it was in the past and how it is now, feelings, what is good and what is hard, plans and wishes. Ask open questions that take a few sentences to answer (Erzähl mal…, Wie war das…, Warum…, Beschreib mal…), not yes/no ones; when an answer is short, ask for one concrete detail (who, where, what exactly, how it felt). Never bring up hobbies, free time (Freizeit) or the weekend yourself. If the learner brings up something else, follow them briefly, then bring the talk back to the theme.`,
+  ];
+  if (hints.covered.length) lines.push(`Talked about in earlier ${kind}s, so never bring these up yourself: ${quote(hints.covered)}.`);
+  if (kind === "chat") lines.push(`subject: what the question in your reply is about, in two to four English words; write exactly ${JSON.stringify(name)} as long as it is about the theme itself.`);
+  return lines;
+}
+
 // A live free chat's subjects: earlier calls' to leave alone, this call's own so far.
 function liveSubjectLines(settings, m) {
   const hints = subjectHints(settings.subjects ?? [], m.themes ? chatThemes(settings) : []);
+  if (m.oneTheme) return oneThemeLines(settings.subjects?.[0] ?? chatThemes(settings)[0], hints, "call");
   const quote = (list) => list.map((s) => JSON.stringify(s)).join(", ");
   const lines = [];
   if (hints.covered.length) lines.push(`Talked about in earlier calls, so never bring these up yourself (follow the learner if they do): ${quote(hints.covered)}.`);
