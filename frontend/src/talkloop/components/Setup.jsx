@@ -1,7 +1,7 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StarButton, Pull, Blur } from "../../bits/fx.jsx";
 import { useUi } from "../ui.js";
-import { setForm, startConversation, changeKey, chooseAi, openChat, deleteChat, topicChats, MODES, markLevelTest, levelTests, grammarPreview, grammarFits, cancelStoryTalk } from "../engine.js";
+import { setForm, startConversation, getPrompt, closePrompt, changeKey, chooseAi, openChat, deleteChat, topicChats, MODES, markLevelTest, levelTests, grammarPreview, grammarFits, cancelStoryTalk } from "../engine.js";
 import { LANGUAGES, NATIVE_LANGUAGES, LEVELS, MODE_OPTIONS, OFFICE_GAPS, TENSE_OPTIONS, SCENE_OPTIONS, GEMINI_VOICE_OPTIONS } from "../options.js";
 
 const day = (at) => new Date(at).toLocaleDateString([], { day: "numeric", month: "short" });
@@ -162,6 +162,34 @@ function Chats() {
   );
 }
 
+// "Get prompt": what Gemini would be told for these settings, to copy into another AI.
+function PromptPreview() {
+  const preview = useUi((s) => s.promptPreview);
+  const [copied, setCopied] = useState(false);
+  if (!preview) return null;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(preview.text); } catch { return; }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="prompt-preview" role="region" aria-label="Prompt for these settings">
+      {preview.loading && <p className="muted">Building the prompt…</p>}
+      {preview.error && <p className="muted" role="alert">{preview.error}</p>}
+      {preview.text && (
+        <>
+          <p className="muted">The prompt Gemini gets for these settings. Paste it into any AI to talk there instead.</p>
+          <textarea readOnly value={preview.text} rows={12} onFocus={(e) => e.target.select()} />
+        </>
+      )}
+      <div className="prompt-actions">
+        {preview.text && <button type="button" className="primary" onClick={copy}>{copied ? "Copied ✓" : "Copy prompt"}</button>}
+        <button type="button" onClick={closePrompt}>Close</button>
+      </div>
+    </div>
+  );
+}
+
 // "Start a conversation": the choices, the learner's vocabulary and Start.
 export function Setup() {
   const form = useUi((s) => s.form);
@@ -307,6 +335,8 @@ export function Setup() {
         </p>
       )}
       <Pull><StarButton id="start" type="button" className="primary" onClick={startConversation}>{storyTalk ? "Start story practice" : "Start conversation"}</StarButton></Pull>
+      <button type="button" className="get-prompt" onClick={getPrompt}>Get prompt</button>
+      <PromptPreview />
       <Chats />
     </section>
   );

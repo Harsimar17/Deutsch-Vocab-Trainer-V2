@@ -5589,7 +5589,61 @@ function showVocabStatus(text, { scroll = false } = {}) {
   ui.set({ vocabStatus: text, ...(scroll ? { vocabStatusAt: Date.now() } : {}) });
 }
 
-async function startConversation() {
+// "Get prompt": the instructions Gemini gets for the call the setup screen describes, and the
+// first message the app sends, to paste into another AI instead.
+function promptFor(settings) {
+  const m = MODES[settings.request.mode] ?? MODES.scene;
+  let system, opener;
+  if (m.office) {
+    // The colleague is picked per visit (officePick); one is made up here without remembering it.
+    const colleague = shuffled(OFFICE_COLLEAGUES)[0];
+    const reason = shuffled(OFFICE_REASONS.filter((r) => !r.when && !r.day))[0] ?? OFFICE_REASONS[0];
+    settings.colleague = { ...colleague, reason: reason.why };
+    system = `${officeSystemPrompt(settings)}\n${liveNoiseLine(settings.request)}`;
+    opener = liveOpener(settings);
+  } else if (settings.live) {
+    system = `${liveSystemPrompt(settings)}\n${liveNoiseLine(settings.request)}`;
+    opener = liveOpener(settings);
+  } else {
+    // The opening turn of chatTurn, with the answer format other AIs are given (chatSystemContent).
+    const learnt = Boolean(settings.vocab?.learnt);
+    const today = todayWords ? { words: todayWords.active, status: todayWords.status, situation: todayWords.situation, asked: todayWords.asked ?? {}, turn: 0 } : null;
+    const todaySet = new Set(today?.words.map((w) => w.de));
+    const targetWords = settings.vocab?.enabled && !m.drill ? nextVocabBatch(learnt ? 8 : 12).filter((w) => !todaySet.has(w.de)) : [];
+    const hints = m.topics ? topicHints([], settings.topic ?? "")
+      : m.subjects ? subjectHints(settings.subjects ?? [], m.themes ? chatThemes(settings) : [])
+      : m.roleCard ? { card: settings.roleCard ?? "" }
+      : m.interpreter ? { target: "", given: sentencesGiven(settings) }
+      : m.joiner ? { target: "", pool: settings.connectors ?? [] }
+      : m.assess ? { answers: 0 }
+      : null;
+    const instruction = [turnSystemPrompt(settings.request, targetWords, learnt, "", recurringMistakes(settings.request.language), today, hints), ...storyLines(settings)].join("\n");
+    system = chatSystemContent(instruction, TURN_SCHEMA);
+    opener = settings.story ? storyOpener(settings)
+      : m.topics ? m.opener(settings.topic ?? "")
+      : m.themes ? m.opener(themeByName(chatThemes(settings)[0]))
+      : m.opener;
+  }
+  return `=== SYSTEM PROMPT ===\n${system}\n\n=== FIRST MESSAGE (send this to start) ===\n${opener}`;
+}
+
+async function getPrompt() {
+  ui.set({ promptPreview: { loading: true, text: "" } });
+  try {
+    const text = await startConversation({ preview: true });
+    ui.set({ promptPreview: text ? { text } : null });
+  } catch (error) {
+    ui.set({ promptPreview: { error: error.message, text: "" } });
+  }
+}
+
+function closePrompt() {
+  ui.set({ promptPreview: null });
+}
+
+// preview: build the call's settings and return the prompt Gemini would get (see promptFor),
+// without starting the call or marking anything as used.
+async function startConversation({ preview = false } = {}) {
   const form = ui.get().form;
   const scenario = form.scenario;
   // A story from the trainer (practiseStory): a topic made from it, whatever mode is chosen.
@@ -5619,7 +5673,7 @@ async function startConversation() {
   } else {
     todayWords = null;
   }
-  if ((liveVoiceOn() || MODES[mode]?.office) && !MODES[mode]?.drill && !liveKey()) {
+  if ((liveVoiceOn() || MODES[mode]?.office) && !MODES[mode]?.drill && !liveKey() && !preview) {
     showVocabStatus(MODES[mode]?.office ? "Büro uses Gemini Live: tap “Change” at the top and add your Gemini (Live) key." : "Gemini 3.8 Live needs its key: tap “Change” at the top and add the Gemini 3.8 Live key, or untick Gemini 3.8 Live.", { scroll: true });
     return;
   }
@@ -5642,7 +5696,7 @@ async function startConversation() {
 
   // The story's topic is made now (a few seconds at most), so the call opens on it.
   let plan = null;
-  if (story) {
+  if (story && !preview) {
     if (storyStarting) return; // already being started (a second tap)
     storyStarting = true;
     showVocabStatus(`Making a topic from „${story.titleDe}“ that needs its ${story.words.length} words…`, { scroll: true });
@@ -5651,7 +5705,7 @@ async function startConversation() {
     showVocabStatus("");
   }
 
-  state.settings = {
+  const settings = {
     locale: LANGUAGES.find((l) => l.value === form.language)?.locale ?? "de-DE",
     level: form.level,
     characterName: MODES[mode]?.office ? "Büro" : MODES[mode]?.assess ? EXAMINER.character : usesScene ? (SCENARIOS[scenario] ?? SCENARIOS.cafe).character : PARTNER.character,
@@ -5673,32 +5727,35 @@ async function startConversation() {
   };
   // "Discuss a topic": the topic is chosen now, so the header can show it and the opening
   // turn (chatTurn) uses it.
+  if (story) {
+    settings.story = story;
+    settings.storyTopic = Boolean(plan);
+    settings.topic = plan?.topic ?? `Geschichte: „${story.titleDe}“`;
+  } else if (MODES[mode]?.topics) {
+    settings.topic = pickTopic(settings.level, recentTopics());
+  }
+  if (MODES[mode]?.roleCard) settings.roleCard = makeRoleCard();
+  todayGrammar = null;
+  if (form.grammarFocus && grammarFits(mode, form.language)) startTodayGrammar(form.level, form.language);
+  if (connectors) settings.connectors = connectors;
+  // Free chats and interviews are kept too, with the subjects they cover.
+  if (MODES[mode]?.subjects) settings.subjects = [];
+  // The chat opens on its first theme, which counts as its first subject.
+  if (MODES[mode]?.themes) settings.subjects.push(chatThemes(settings)[0]);
+  if (preview) return promptFor(settings);
+
+  state.settings = settings;
   chatId = null;
   if (story) {
-    state.settings.story = story;
-    state.settings.storyTopic = Boolean(plan);
-    state.settings.topic = plan?.topic ?? `Geschichte: „${story.titleDe}“`;
     pendingStory = null;
     ui.set({ storyTalk: null });
   } else if (MODES[mode]?.topics) {
-    state.settings.topic = pickTopic(state.settings.level, recentTopics());
-    store.set("last_topic", state.settings.topic);
-    rememberTopic(state.settings.topic);
+    store.set("last_topic", settings.topic);
+    rememberTopic(settings.topic);
   }
-  if (MODES[mode]?.roleCard) state.settings.roleCard = makeRoleCard();
-  todayGrammar = null;
-  if (form.grammarFocus && grammarFits(mode, form.language)) startTodayGrammar(form.level, form.language);
-  if (connectors) state.settings.connectors = connectors;
-  // Free chats and interviews are kept too, with the subjects they cover.
-  if (MODES[mode]?.subjects) state.settings.subjects = [];
-  // The chat opens on its first theme, which counts as its first subject.
-  // It is also marked as had at once, so the next chat opens on another theme even if this
-  // one is left before anything is saved.
-  if (MODES[mode]?.themes) {
-    const opening = chatThemes(state.settings)[0];
-    state.settings.subjects.push(opening);
-    markThemesUsed([opening]);
-  }
+  // The opening theme is marked as had at once, so the next chat opens on another theme even
+  // if this one is left before anything is saved.
+  if (MODES[mode]?.themes) markThemesUsed([settings.subjects[0]]);
   if (MODES[mode]?.topics || MODES[mode]?.subjects) {
     chatId = String(Date.now()); // a new chat; it is saved with the first message
     chatStarted = Date.now();
@@ -6185,7 +6242,7 @@ function initTalkloop() {
 }
 
 export {
-  initTalkloop, keyGateInfo, editSavedKeys, saveKeys, changeKey, chooseAi, setForm, startConversation,
+  initTalkloop, keyGateInfo, editSavedKeys, saveKeys, changeKey, chooseAi, setForm, startConversation, getPrompt, closePrompt,
   openChat, deleteChat, topicChats, resetMistakes, peekWord, replayMessage, translateMessage, openExplorer,
   openLookup, submitLookup, closeExplorer, listenWord, saveExplorerWord, useSuggestion, submitComposer, sendTap,
   textFocus, textBlur, insertUmlaut, toggleUmlautShift, onTextInput, onTextBeforeInput, onTextKeyDown,

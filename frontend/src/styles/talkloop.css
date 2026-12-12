@@ -554,3 +554,9 @@ body.typing .talkloop .auto-send { display: none; }
 .talkloop .fx-orb-canvas { position: absolute; inset: -20%; }
 .talkloop .fx-orb-label { position: relative; z-index: 1; color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .55); }
 .talkloop .eyebrow { display: flex; width: fit-content; }
+
+/* "Get prompt" on the setup screen */
+.talkloop .get-prompt { display: block; margin: 10px auto 0; }
+.talkloop .prompt-preview { margin-top: 12px; display: grid; gap: 8px; }
+.talkloop .prompt-preview textarea { width: 100%; box-sizing: border-box; font: .85rem/1.4 ui-monospace, Consolas, monospace; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); resize: vertical; }
+.talkloop .prompt-actions { display: flex; gap: 8px; justify-content: flex-end; }
