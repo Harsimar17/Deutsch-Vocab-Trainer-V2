@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { StarButton, Pull, Blur } from "../../bits/fx.jsx";
 import { useUi } from "../ui.js";
 import { setForm, startConversation, getPrompt, closePrompt, changeKey, chooseAi, openChat, deleteChat, topicChats, MODES, markLevelTest, levelTests, grammarPreview, grammarFits, cancelStoryTalk } from "../engine.js";
-import { LANGUAGES, NATIVE_LANGUAGES, LEVELS, MODE_OPTIONS, OFFICE_GAPS, TENSE_OPTIONS, SCENE_OPTIONS, GEMINI_VOICE_OPTIONS } from "../options.js";
+import { LANGUAGES, NATIVE_LANGUAGES, LEVELS, MODE_OPTIONS, OFFICE_GAPS, TENSE_OPTIONS, SCENE_OPTIONS, GEMINI_VOICE_OPTIONS, TEACH_B1 } from "../options.js";
 
 const day = (at) => new Date(at).toLocaleDateString([], { day: "numeric", month: "short" });
 
@@ -270,6 +270,7 @@ export function Setup() {
         <label style={dim(Boolean(m.joiner))}>Connector
           <select id="connector" value={form.connector} disabled={!m.joiner} onChange={(e) => setForm({ connector: e.target.value })}>
             <option value="mix">Mix — all up to my level</option>
+            <option value={TEACH_B1}>Teach me all B1 connectors — one by one</option>
             {connectors.map((g) => (
               <optgroup key={g.label} label={g.label}>
                 {g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

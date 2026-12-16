@@ -2,7 +2,7 @@
 import { isVoiced, ONSET_WINDOW, speechStarted } from "./voiceDetect.js";
 import { hasPiperVoice, piperLoaded, piperReady, loadPiperVoice, piperSpeak, MOODS } from "@static/talkloop/piper.js";
 import { ui, addMessage, updateMessage, clearTranscript, WordTrack, NO_WORDS, refs } from "./ui.js";
-import { LANGUAGES, SCENE_OPTIONS, PROVIDERS } from "./options.js";
+import { LANGUAGES, SCENE_OPTIONS, PROVIDERS, TEACH_B1 } from "./options.js";
 import { GRAMMAR_USES_SCHEMA, grammarPoint, pickGrammar, recordGrammarUses, settleGrammar, grammarPromptLines, grammarLiveNote, grammarCoachLine } from "./grammar.js";
 
 // The locale of the language picked on the setup screen.
@@ -2164,9 +2164,60 @@ async function loadConnectors() {
 function connectorPool(list, key, level) {
   const one = list.find((c) => c.key === key);
   const pairs = (c) => (c.exercises ?? []).map((e) => [e.a, e.b]); // the tab's own tasks, for when the AI gives none
-  if (one) return [{ name: one.name, en: one.en, type: one.type, rule: one.rule, example: one.examples?.[0]?.de.replace(/[[\]]/g, "") ?? "", pairs: pairs(one) }];
+  const full = (c) => ({ name: c.name, en: c.en, type: c.type, rule: c.rule, example: c.examples?.[0]?.de.replace(/[[\]]/g, "") ?? "", pairs: pairs(c) });
+  if (one) return [full(one)];
+  if (key === TEACH_B1) {
+    // The ones not taught yet first, in the tab's order, then the one taught longest ago: the
+    // next call carries on where the last one stopped.
+    const taught = recentlyUsed(TAUGHT_KIND);
+    const age = (c) => { const i = taught.indexOf(c.name); return i === -1 ? Infinity : i; };
+    return list.filter((c) => c.level === "B1").map(full).sort((a, b) => (age(a) === age(b) ? 0 : age(b) - age(a)));
+  }
   const levels = ["A1", "A2", "B1"].slice(0, ["A1", "A2", "B1"].indexOf(level) + 1 || 3);
   return list.filter((c) => levels.includes(c.level)).map((c) => ({ name: c.name, en: c.en, type: c.type, pairs: pairs(c) }));
+}
+
+// "Teach me all B1 connectors": the pool is a course. Each connector is explained, then practised
+// until it is right, then comes the next one. settings.connectorNow is the one being practised.
+const TAUGHT_KIND = "connectors-taught"; // the connectors already done (see noteUsed)
+
+// Where the course is: the connector being practised (null before the first) and the one after it.
+function teachStep(settings) {
+  const pool = settings.connectors ?? [];
+  const i = pool.findIndex((c) => c.name === settings.connectorNow);
+  return { now: pool[i] ?? null, next: pool[(i + 1) % pool.length] };
+}
+
+const connectorCard = (c) => `„${c.name}“ (${c.en}). Rule: ${c.rule}${c.example ? ` Example: ${c.example}` : ""}`;
+
+// The pool's connector a task asks for ("Verbinde mit …", written or as a live call's speech).
+function connectorAsked(text, pool) {
+  const letters = (t) => t.toLowerCase().replace(/[^\p{L}]/gu, "");
+  const after = text.match(/verbinde[^.!?]*?\bmit\b([\s\S]{1,60})/i);
+  if (!after) return null;
+  const said = letters(after[1]);
+  return pool.map((c) => ({ c, at: said.indexOf(letters(c.name)) })).filter((x) => x.at !== -1)
+    .sort((a, b) => a.at - b.at || b.c.name.length - a.c.name.length)[0]?.c ?? null;
+}
+
+// A new task in the course: when it is for another connector, the last one is done.
+function noteConnectorAsked(text) {
+  const { settings } = state;
+  if (!settings?.teachConnectors) return;
+  const asked = connectorAsked(text, settings.connectors ?? []);
+  if (!asked || asked.name === settings.connectorNow) return;
+  if (settings.connectorNow) noteUsed(TAUGHT_KIND, settings.connectorNow);
+  settings.connectorNow = asked.name;
+  ui.merge("call", { topic: connectorHeader(settings) });
+}
+
+// The call's header: the one connector of the drill, or the course's current one, with its rule.
+function connectorHeader(settings) {
+  const pool = settings.connectors ?? [];
+  const c = settings.teachConnectors ? teachStep(settings).now : pool.length === 1 ? pool[0] : null;
+  if (!c) return "";
+  const count = settings.teachConnectors ? `${pool.indexOf(c) + 1}/${pool.length} · ` : "";
+  return `${count}„${c.name}“ (${c.en}) — ${c.rule}`;
 }
 
 // A connector task as the drill shows it: "Verbinde mit „weil“: Ich bleibe zu Hause. + Ich bin krank."
@@ -2298,8 +2349,10 @@ function turnSystemPrompt({ language, nativeLanguage, level, scenario, mode, ten
     lines.push(`situation: the next sentence for the learner to say in ${language}, written in ${nativeLanguage}: short and everyday, at their level, a new situation or pattern each time (shopping, work, friends, travel, home, plans, problems). Always a new one, also after a wrong try: the app brings that sentence back itself later.${given}${judge} reply: one short ${language} reaction to their try; never say the ${language} version of the new sentence.`);
   }
   if (m.joiner) {
+    const teach = hints?.teach;
     const judge = hints?.target ? ` Their task was: ${JSON.stringify(hints.target)}; coach judges whether their message joins those two sentences into one correct sentence with that connector: the connector used, the verb in the right place in each half, nothing changed in meaning. Either order of the halves is right where the connector allows it. A wrong or missing connector or word order gets a coach.correction with the right joined sentence (verb position goes in mistakes as verb_position).` : "";
-    lines.push(`${connectorsLine(hints?.pool ?? [])} situation: the next task, written exactly as: Verbinde mit „<connector>“: <sentence one> + <sentence two>. situation holds that whole task and nothing else, never a topic word. Two short everyday ${language} sentences at their level that make sense joined with it, about something new each time; also after a wrong try give a new one.${connectorTasksLine()}${judge} reply: one short ${language} reaction to their try (praise, or the rule in a few words); never write the joined sentence of the new task. Every reply gives a new task, without exception: the drill goes on, task after task, until the learner ends the call; never ask whether they want to go on, never sum up or say goodbye. ${hints?.pool?.length === 1 ? `Every task uses „${hints.pool[0].name}“ and nothing else, with new sentences each time.` : "When every connector has had a task, start again from the first with new sentences."}`);
+    const course = teach ? `You are teaching the learner all B1 connectors, one after another. ${teach.now ? `Being practised now: ${connectorCard(teach.now)} If their answer is right, go on to the next connector: ${connectorCard(teach.next)} If it is wrong, stay on „${teach.now.name}“ and give another task with it. If they ask about a connector, answer that first, then give a task with „${teach.now.name}“.` : `Begin with: ${connectorCard(teach.next)}`}` : "";
+    lines.push(`${teach ? course : connectorsLine(hints?.pool ?? [])} situation: the next task, written exactly as: Verbinde mit „<connector>“: <sentence one> + <sentence two>. situation holds that whole task and nothing else, never a topic word. Two short everyday ${language} sentences at their level that make sense joined with it, about something new each time; also after a wrong try give a new one.${connectorTasksLine()}${judge} reply: ${teach ? `one short ${language} reaction to their try (praise, or the rule in a few words). When the task is for a new connector, teach it first, in two or three short, simple ${language} sentences: what it means (its ${nativeLanguage} meaning in a word or two), where the verb goes, and one example sentence. The reply may be longer for that;` : `one short ${language} reaction to their try (praise, or the rule in a few words);`} never write the joined sentence of the new task. Every reply gives a new task, without exception: the drill goes on, task after task, until the learner ends the call; never ask whether they want to go on, never sum up or say goodbye. ${teach ? "Only ever give a task for a connector named above." : hints?.pool?.length === 1 ? `Every task uses „${hints.pool[0].name}“ and nothing else, with new sentences each time.` : "When every connector has had a task, start again from the first with new sentences."}`);
   }
   if (m.subjects && hints && m.oneTheme) {
     lines.push(...oneThemeLines(hints.current[0], hints, "chat"));
@@ -2632,7 +2685,7 @@ async function chatTurn(settings, history, message) {
     : mode.subjects ? subjectHints(settings.subjects ?? [], mode.themes ? chatThemes(settings) : [])
     : mode.roleCard ? { card: settings.roleCard ?? "" }
     : mode.interpreter ? { target: settings.sayThis ?? "", given: sentencesGiven(settings) }
-    : mode.joiner ? { target: settings.joinThis ?? "", pool: settings.connectors ?? [] }
+    : mode.joiner ? { target: settings.joinThis ?? "", pool: settings.connectors ?? [], teach: settings.teachConnectors ? teachStep(settings) : null }
     // The level test: how many answers the learner has given, this one included (the
     // history's first pair is the opening).
     : mode.assess ? { answers: message.trim() ? history.length / 2 : 0 }
@@ -2671,6 +2724,8 @@ async function chatTurn(settings, history, message) {
   // Models put a topic word ("travel") in situation, or the task only in the reply: the task is
   // taken from the reply then, asked for once more, and else one of the tab's own is given.
   if (mode.joiner && !isConnectorTask(turn.situation)) {
+    // In the B1 course: the same connector again after a mistake, else the next one.
+    const fallbackPool = (t) => (hints.teach ? [(t.coach?.correction && hints.teach.now) || hints.teach.next] : settings.connectors ?? []);
     let task = connectorTaskIn(turn.reply);
     if (!task) {
       debugLog(`connector drill answer had no task (situation ${JSON.stringify(turn.situation)}): asking again`);
@@ -2680,7 +2735,7 @@ async function chatTurn(settings, history, message) {
         contents,
       }).then(normalizeTurn).catch(() => null);
       if (again?.reply && isConnectorTask(again.situation)) turn = again;
-      task = isConnectorTask(turn.situation) ? turn.situation.trim() : fallbackConnectorTask(settings.connectors ?? [], settings.joinThis);
+      task = isConnectorTask(turn.situation) ? turn.situation.trim() : fallbackConnectorTask(fallbackPool(turn), settings.joinThis);
     }
     turn.situation = task;
   }
@@ -3995,9 +4050,8 @@ function enterCall() {
   // A role card is shown the same way, in full from the start (the learner needs all of it).
   const topic = state.settings.topic ?? "";
   const card = state.settings.roleCard ?? "";
-  // A connector drill on one connector shows it with its rule (one line on a phone; a tap shows all).
-  const one = mode.joiner && state.settings.connectors?.length === 1 ? state.settings.connectors[0] : null;
-  const connector = one ? `„${one.name}“ (${one.en}) — ${one.rule}` : "";
+  // A connector drill on one connector, or the B1 course, shows it with its rule (one line on a phone; a tap shows all).
+  const connector = mode.joiner ? connectorHeader(state.settings) : "";
   ui.merge("call", {
     avatar: characterName.split(" ").at(-1).charAt(0), // "Dr. Weber" -> W
     name: characterName,
@@ -4197,12 +4251,23 @@ function noteLiveSubjects() {
 }
 
 // The partner's instructions for a spoken call: as turnSystemPrompt, without its JSON fields.
+// The B1 course as a live call: Gemini has the whole list, from the connector the call is at.
+function teachConnectorsLive(language, nativeLanguage, settings) {
+  const pool = settings.connectors ?? [];
+  const at = Math.max(0, pool.findIndex((c) => c.name === settings.connectorNow));
+  const order = [...pool.slice(at), ...pool.slice(0, at)];
+  return {
+    extra: `You are teaching the learner all B1 connectors, one after another, in exactly this order: ${order.map((c, i) => `${i + 1}. ${connectorCard(c)}`).join(" ")} For each one: first explain it in two or three short, simple ${language} sentences: what it means (you may say its ${nativeLanguage} meaning in a word or two), where the verb goes, and one example sentence. Then give a task, always in these words: "Verbinde mit", the connector, then two short everyday ${language} sentences that make sense joined with it. The learner says them as one sentence. Check the connector and the word order. If it is wrong, say the correct sentence and the rule in a few words, and give another task with the same connector. If it is right, praise it in two or three words and go on to the next connector at once. If they ask about a connector, answer, then carry on. Never skip one, never stop, and never ask whether they want to go on; after the last, start again from the first with new sentences.${connectorTasksLine()}`,
+    opener: `(Start the connector lesson: say in one short sentence that you will go through the B1 connectors one by one, then explain „${order[0]?.name}“ and give its first task.)`,
+  };
+}
+
 const LIVE_DRILLS = {
   interpret: ({ language, nativeLanguage }) => ({
     extra: `This is an interpreter drill. Each turn, say one short everyday sentence in ${nativeLanguage} for the learner to say in ${language}, a new situation each time. Check their version: if it is wrong, say the correct ${language} sentence once, then give the next one. Keep your own words very short, so they do the talking. Never stop giving sentences.${sentencesGiven({}).length ? ` Given in earlier drills, never again: ${sentencesGiven({}).slice(0, 30).map((g) => JSON.stringify(g)).join(" ")}.` : ""}`,
     opener: "(Start the interpreter drill: say in one short sentence what you will do, then give the first sentence.)",
   }),
-  connectors: ({ language }, settings) => ({
+  connectors: ({ language, nativeLanguage }, settings) => (settings.teachConnectors ? teachConnectorsLive(language, nativeLanguage, settings) : {
     extra: `This is a connector drill. ${connectorsLine(settings.connectors ?? [])} Each turn, say the task aloud: "Verbinde mit" and the connector, then two short everyday ${language} sentences that make sense joined with it, something new each time. The learner says them as one sentence. Check the connector and the word order: if it is wrong, say the correct sentence and the rule in a few words; if it is right, praise it in two or three words. Then give the next task at once. Never stop giving tasks and never ask whether they want to go on.${connectorTasksLine()}`,
     opener: "(Start the connector drill: say in one short sentence what you will do, then give the first task.)",
   }),
@@ -4552,6 +4617,7 @@ function liveFlushReply() {
   live.reply = "";
   if (!reply) return;
   live.lastReply = reply;
+  noteConnectorAsked(reply);
   addCharacterMessage({ reply, reply_translation: "", mood: "neutral" }, { silent: true });
   state.history.push({ role: "assistant", content: reply });
 }
@@ -5244,6 +5310,7 @@ async function sendTurn(message) {
     if (MODES[state.settings.request.mode]?.joiner && turn.situation.trim()) {
       state.settings.joinThis = turn.situation.trim();
       noteUsed("connector-tasks", state.settings.joinThis);
+      noteConnectorAsked(state.settings.joinThis);
     }
 
     state.rapport = Math.max(0, state.rapport + Math.max(-2, Math.min(2, turn.rapport_delta)));
@@ -5658,7 +5725,7 @@ function promptFor(settings) {
       : m.subjects ? subjectHints(settings.subjects ?? [], m.themes ? chatThemes(settings) : [])
       : m.roleCard ? { card: settings.roleCard ?? "" }
       : m.interpreter ? { target: "", given: sentencesGiven(settings) }
-      : m.joiner ? { target: "", pool: settings.connectors ?? [] }
+      : m.joiner ? { target: "", pool: settings.connectors ?? [], teach: settings.teachConnectors ? teachStep(settings) : null }
       : m.assess ? { answers: 0 }
       : null;
     const instruction = [turnSystemPrompt(settings.request, targetWords, learnt, "", recurringMistakes(settings.request.language), today, hints), ...storyLines(settings)].join("\n");
@@ -5781,7 +5848,10 @@ async function startConversation({ preview = false } = {}) {
   if (MODES[mode]?.roleCard) settings.roleCard = makeRoleCard();
   todayGrammar = null;
   if (form.grammarFocus && grammarFits(mode, form.language)) startTodayGrammar(form.level, form.language);
-  if (connectors) settings.connectors = connectors;
+  if (connectors) {
+    settings.connectors = connectors;
+    settings.teachConnectors = form.connector === TEACH_B1;
+  }
   // Free chats and interviews are kept too, with the subjects they cover.
   if (MODES[mode]?.subjects) settings.subjects = [];
   // The chat opens on its first theme, which counts as its first subject.
@@ -6247,7 +6317,7 @@ function initTalkloop() {
     }));
     ui.set({ connectors: groups });
     const saved = ui.get().form.connector;
-    if (saved !== "mix" && !list.some((c) => c.key === saved)) ui.merge("form", { connector: "mix" });
+    if (saved !== "mix" && saved !== TEACH_B1 && !list.some((c) => c.key === saved)) ui.merge("form", { connector: "mix" });
   }).catch(() => { /* tried again at Start, which says what went wrong */ });
   // Get the voice ready while the learner picks their settings, so the first reply doesn't wait.
   preloadSelectedVoice();

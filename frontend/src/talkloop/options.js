@@ -29,6 +29,9 @@ export const MODE_OPTIONS = [
   { value: "level", label: "Sprechstand — test my speaking level (A1–B1)" },
 ];
 
+// The connector drill as a course: every B1 connector explained and practised, one after another.
+export const TEACH_B1 = "teach-b1";
+
 export const OFFICE_GAPS = [
   { value: "short", label: "Often (every 4–10 min)" },
   { value: "normal", label: "Now and then (every 10–25 min)" },
