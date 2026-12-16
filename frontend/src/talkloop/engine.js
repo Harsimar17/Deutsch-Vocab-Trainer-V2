@@ -3,7 +3,7 @@ import { isVoiced, ONSET_WINDOW, speechStarted } from "./voiceDetect.js";
 import { hasPiperVoice, piperLoaded, piperReady, loadPiperVoice, piperSpeak, MOODS } from "@static/talkloop/piper.js";
 import { ui, addMessage, updateMessage, clearTranscript, WordTrack, NO_WORDS, refs } from "./ui.js";
 import { LANGUAGES, SCENE_OPTIONS, PROVIDERS, TEACH_B1 } from "./options.js";
-import { GRAMMAR_USES_SCHEMA, grammarPoint, pickGrammar, recordGrammarUses, settleGrammar, grammarPromptLines, grammarLiveNote, grammarCoachLine } from "./grammar.js";
+import { GRAMMAR_USES_SCHEMA, grammarPoint, pickGrammar, recordGrammarUses, settleGrammar, grammarPromptLines, grammarLiveNote, grammarCoachLine, B1_CONCEPTS, b1ConceptLines } from "./grammar.js";
 
 // The locale of the language picked on the setup screen.
 const selectedLocale = () => LANGUAGES.find((l) => l.value === ui.get().form.language)?.locale;
@@ -514,6 +514,7 @@ const MODES = {
     subjects: true,
     themes: "talk", // starts on a theme the app picks, one not had in earlier calls (see pickThemes)
     oneTheme: true, // and stays on it for the whole call: each call is about its own theme
+    allB1: true, // at B1 (German) the partner uses every B1 structure over the call (see b1ConceptLines)
     opener: (theme) => `(Greet the learner in one short line, then ask an open question about ${theme.ask}. No small talk about the weather, free time or the weekend.)`,
     extra: "Get the learner talking about their own life, like a curious friend. Ask one question at a time, react to the answer, then dig deeper with a natural follow-up; now and then add a short line about yourself. Never end: always set conversation_finished to false.",
   },
@@ -2692,7 +2693,7 @@ async function chatTurn(settings, history, message) {
     : null;
   // Topic words only once the conversation is going (never in the opening reply).
   const wordLines = history.length >= 2 ? topicWordLines(settings) : [];
-  const systemInstruction = [turnSystemPrompt(settings.request, targetWords, learnt, message.trim(), recurringMistakes(settings.request.language), today, hints), ...storyLines(settings), ...wordLines].join("\n");
+  const systemInstruction = [turnSystemPrompt(settings.request, targetWords, learnt, message.trim(), recurringMistakes(settings.request.language), today, hints), ...b1ConceptLines(settings.b1Concepts, Math.floor(history.length / 2)), ...storyLines(settings), ...wordLines].join("\n");
   // A drill is short, plain and only needs the last few turns: less to read and write, so
   // replies come sooner, and a low temperature keeps its questions sensible.
   const contents = historyToContents(mode.drill ? history.slice(-DRILL_HISTORY) : history, userText);
@@ -4343,6 +4344,8 @@ function liveSystemPrompt(settings, recap = []) {
     ...storyLines(settings, { live: true }),
     ...(m.themes && settings.subjects?.length ? [`Start with ${themeByName(settings.subjects[0])?.ask ?? settings.subjects[0]}.`] : []),
     ...(m.subjects && !m.office ? liveSubjectLines(settings, m) : []),
+    // After a reconnect the list goes on from where the call was.
+    ...b1ConceptLines(settings.b1Concepts, recap.length ? Math.floor(state.history.length / 2) : 0, { live: true }),
     ...(settings.roleCard ? [`The learner's role card (they play this person): ${settings.roleCard}.`] : []),
     "The learner may pause to think: wait for them.",
     "A message in brackets starting \"(Coach, not the learner:\" comes from the learning app: do what it says, in your own voice and in character, and never mention a coach or an app.",
@@ -5728,7 +5731,7 @@ function promptFor(settings) {
       : m.joiner ? { target: "", pool: settings.connectors ?? [], teach: settings.teachConnectors ? teachStep(settings) : null }
       : m.assess ? { answers: 0 }
       : null;
-    const instruction = [turnSystemPrompt(settings.request, targetWords, learnt, "", recurringMistakes(settings.request.language), today, hints), ...storyLines(settings)].join("\n");
+    const instruction = [turnSystemPrompt(settings.request, targetWords, learnt, "", recurringMistakes(settings.request.language), today, hints), ...b1ConceptLines(settings.b1Concepts, 0), ...storyLines(settings)].join("\n");
     system = chatSystemContent(instruction, TURN_SCHEMA);
     opener = settings.story ? storyOpener(settings)
       : m.topics ? m.opener(settings.topic ?? "")
@@ -5856,6 +5859,10 @@ async function startConversation({ preview = false } = {}) {
   if (MODES[mode]?.subjects) settings.subjects = [];
   // The chat opens on its first theme, which counts as its first subject.
   if (MODES[mode]?.themes) settings.subjects.push(chatThemes(settings)[0]);
+  // "Mein Leben" at B1 goes through all of B1's grammar, in a new order each call.
+  if (MODES[mode]?.allB1 && form.level === "B1" && form.language === "German") {
+    settings.b1Concepts = shuffled(B1_CONCEPTS.filter((c) => !c.tense || !TENSES[form.tense]).map((c) => c.key));
+  }
   if (preview) return promptFor(settings);
 
   state.settings = settings;

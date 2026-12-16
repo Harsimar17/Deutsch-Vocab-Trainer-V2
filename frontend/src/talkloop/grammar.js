@@ -262,3 +262,55 @@ export const GRAMMAR_USES_SCHEMA = {
     required: ["key", "correct"],
   },
 };
+
+// ---------- all of B1 in one chat ("Mein Leben" at B1) ----------
+// Today's grammar works on a few structures and checks them. This is the whole B1 syllabus,
+// each with a form to copy: the partner uses them all in its own sentences and questions over
+// the chat, whatever the theme. `tense` ones are left out when a tense is being practised.
+export const B1_CONCEPTS = [
+  { key: "praeteritum", tense: true, text: "Präteritum (war, hatte, musste, es gab, ich ging)" },
+  { key: "plusquamperfekt", tense: true, text: "Plusquamperfekt (ich hatte schon gegessen, ich war gefahren)" },
+  { key: "futur", tense: true, text: "Futur I (ich werde … machen)" },
+  { key: "konjunktiv", text: "Konjunktiv II for wishes, advice and politeness (ich würde, hätte, wäre, könntest du, du solltest)" },
+  { key: "irreal", text: "unreal wenn sentences (Wenn ich mehr Zeit hätte, würde ich …)" },
+  { key: "passiv", text: "Passiv, also with a modal verb (es wird gemacht, es wurde gebaut, es muss gemacht werden)" },
+  { key: "relative", text: "relative clauses, also with a preposition (der Freund, den ich …; die Stadt, in der ich …)" },
+  { key: "als-wenn", text: "als for one time in the past, wenn for repeated times (als ich klein war; immer wenn …)" },
+  { key: "temporal", text: "time clauses with bevor, nachdem, während, bis, seit(dem), sobald" },
+  { key: "reason", text: "reason and contrast: weil, da, obwohl, deshalb, trotzdem" },
+  { key: "purpose", text: "purpose: um … zu and damit" },
+  { key: "result", text: "result and way: sodass, so … dass, indem" },
+  { key: "infinitive", text: "infinitive with zu (ich habe vor, … zu machen; es ist schwer, … zu …), and ohne … zu, statt … zu" },
+  { key: "indirect", text: "indirect questions (Weißt du noch, ob / wann / warum …?)" },
+  { key: "pairs", text: "two-part connectors: nicht nur … sondern auch, sowohl … als auch, entweder … oder, weder … noch, zwar … aber" },
+  { key: "je-desto", text: "je … desto (je älter man wird, desto …)" },
+  { key: "genitive", text: "genitive, and wegen, trotz, während with it (das Haus meiner Eltern, wegen der Arbeit)" },
+  { key: "adjectives", text: "adjective endings in all cases (ein guter Freund, mit meinem alten Auto, das kleine Dorf)" },
+  { key: "comparison", text: "comparative and superlative before a noun (eine bessere Arbeit, der schönste Tag, so … wie)" },
+  { key: "verb-preposition", text: "verbs with a fixed preposition (sich freuen auf, sich erinnern an, Angst haben vor)" },
+  { key: "da-wo", text: "da- and wo- words (darauf, daran, darüber; worauf, woran, worüber)" },
+  { key: "reflexive", text: "reflexive verbs, accusative and dative (ich fühle mich; ich wünsche mir, ich stelle mir vor)" },
+  { key: "place", text: "two-way prepositions: accusative for where to, dative for where (ans Meer fahren, am Meer sein)" },
+  { key: "two-objects", text: "dative and accusative objects together, also as pronouns (ich habe es ihm gegeben)" },
+  { key: "n-noun", text: "n-nouns and adjectives as nouns (mit dem Nachbarn, ein Bekannter, etwas Neues)" },
+  { key: "lassen", text: "lassen, and nicht brauchen … zu (ich lasse mir die Haare schneiden; du brauchst nicht zu kommen)" },
+];
+const B1_PER_TURN = 2;
+
+// For the partner: the whole list, and the ones whose turn it is. `order` is the call's own
+// (shuffled) order of keys and `turn` how many exchanges it has had, so every concept comes up
+// within half as many exchanges as there are concepts, then they go round again.
+export function b1ConceptLines(order, turn, { live = false } = {}) {
+  const all = (order ?? []).map((k) => B1_CONCEPTS.find((c) => c.key === k)).filter(Boolean);
+  if (!all.length) return [];
+  const at = (turn * B1_PER_TURN) % all.length;
+  const list = [...all.slice(at), ...all.slice(0, at)];
+  const lines = [
+    `Use all of B1 grammar: every structure on this list comes up in this conversation, however simple or difficult the theme is. ${list.map((c, i) => `${i + 1}. ${c.text}`).join(" ")}`,
+    "Put them into your own sentences, and ask questions whose natural answer needs them. If one doesn't seem to fit the theme, find the side of the theme where it does (how it used to be, how something is done, what would be different, a person or place to describe) instead of skipping it. Keep the words everyday, so that only the grammar is demanding, and every sentence natural and correct. Never name, list or explain the grammar, and never change the theme for it.",
+  ];
+  lines.push(live
+    ? `Work through the list in this order, about ${B1_PER_TURN} in each of your turns; after the last, start again from the first with new sentences.`
+    : `In this reply, use number 1 (${list[0].text}) yourself, and make your question one whose natural answer needs number 2 (${list[1].text}). Write at least one of the suggestions with number 2.`);
+  return lines;
+}
